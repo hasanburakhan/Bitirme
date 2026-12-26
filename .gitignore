@@ -42,3 +42,10 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 .DS_Store
 Thumbs.db
+.utmp/
+*.log
+/Assets/StreamingAssets/iot_devices.json*
+esp32/**/include/secrets.h
+esp32/**/.pio/
+__pycache__/
+*.pyc

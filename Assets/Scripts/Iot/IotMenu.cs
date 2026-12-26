@@ -22,6 +22,7 @@ public class IotMenu : MonoBehaviour
     [SerializeField] string selected = "-";
 
     public static IotMenu Instance { get; private set; }
+    public bool IsOpen => current != View.Closed;
 
     enum View { Closed, List, Device, Approve }
     View current = View.Closed;

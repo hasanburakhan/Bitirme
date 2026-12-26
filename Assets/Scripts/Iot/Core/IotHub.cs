@@ -39,6 +39,7 @@ namespace VrCommand.Iot
         public bool Online;
         public double LastSeenMs;
         public double SilentSec;
+        public bool CanIdent;
 
         public IotCommandSpec FindCommand(string id)
         {
@@ -57,7 +58,7 @@ namespace VrCommand.Iot
         public string DisplayName => string.IsNullOrEmpty(Name) ? Id : Name;
     }
 
-    public enum IotEventKind { ListChanged, DeviceUpdated, PendingApproval, CommandResult, Log, Warning }
+    public enum IotEventKind { ListChanged, DeviceUpdated, PendingApproval, CommandResult, Log, Warning, IdentAck }
 
     public class IotEvent
     {
@@ -90,6 +91,8 @@ namespace VrCommand.Iot
         volatile bool stop;
         MdnsResponder mdns;
         long nextRef;
+        long identSid;
+        readonly List<string> identDevices = new List<string>();
 
         public IotHub(IotHubOptions o) { Options = o ?? new IotHubOptions(); }
 
@@ -105,7 +108,7 @@ namespace VrCommand.Iot
                 sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true };
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
-                    try { sock.IOControl(-1744830452, new byte[] { 0 }, null); } catch { }
+                    try { sock.IOControl(-1744830452  , new byte[] { 0 }, null); } catch { }
                 }
                 sock.Bind(new IPEndPoint(IPAddress.Any, Options.Port));
                 sock.ReceiveTimeout = 100;
@@ -227,6 +230,71 @@ namespace VrCommand.Iot
             }
         }
 
+        public Dictionary<int, string> StartIdent(int unitMs, int durationMs, out string error)
+        {
+            var codes = new Dictionary<int, string>();
+            lock (sync)
+            {
+                error = null;
+                if (sock == null) { error = "hub çalışmıyor"; return codes; }
+                var list = new List<IotDevice>();
+                foreach (var d in devices.Values)
+                    if (d.Approval == IotApproval.Accepted && d.Online && d.CanIdent && d.Endpoint != null) list.Add(d);
+                if (list.Count == 0) { error = "LED tanımayı destekleyen çevrimiçi cihaz yok"; return codes; }
+                list.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                if (list.Count > LedIdentCode.MaxCodes)
+                {
+                    Emit(IotEventKind.Warning, "", $"LED tanıma: {list.Count} cihaz var, ilk {LedIdentCode.MaxCodes} tanesi katıldı");
+                    list.RemoveRange(LedIdentCode.MaxCodes, list.Count - LedIdentCode.MaxCodes);
+                }
+                long sid = ++nextRef;
+                identSid = sid;
+                identDevices.Clear();
+                for (int code = 0; code < list.Count; code++)
+                {
+                    var d = list[code];
+                    var seq = new List<object>();
+                    foreach (int ms in LedIdentCode.Sequence(code, unitMs)) seq.Add((long)ms);
+                    var frame = IotProtocol.Frame(Options.SharedKey, new Dictionary<string, object>
+                    {
+                        ["t"] = IotProtocol.TIdent, ["sid"] = sid, ["seq"] = seq, ["ms"] = (long)durationMs,
+                    });
+                    Send(frame, d.Endpoint);
+                    Send(frame, d.Endpoint);
+                    codes[code] = d.Id;
+                    identDevices.Add(d.Id);
+                }
+            }
+            Emit(IotEventKind.Log, "", $"LED tanıma başladı: {codes.Count} cihaz");
+            return codes;
+        }
+
+        public int IdentCapableCount()
+        {
+            lock (sync)
+            {
+                int n = 0;
+                foreach (var d in devices.Values)
+                    if (d.Approval == IotApproval.Accepted && d.Online && d.CanIdent && d.Endpoint != null) n++;
+                return n;
+            }
+        }
+
+        public void StopIdent()
+        {
+            lock (sync)
+            {
+                if (identDevices.Count == 0 || sock == null) return;
+                var frame = IotProtocol.Frame(Options.SharedKey, new Dictionary<string, object>
+                {
+                    ["t"] = IotProtocol.TIdent, ["sid"] = identSid, ["stop"] = true,
+                });
+                foreach (var id in identDevices)
+                    if (devices.TryGetValue(id, out var d) && d.Endpoint != null) { Send(frame, d.Endpoint); Send(frame, d.Endpoint); }
+                identDevices.Clear();
+            }
+        }
+
         void Loop()
         {
             var buf = new byte[4096];
@@ -268,7 +336,12 @@ namespace VrCommand.Iot
                 case IotProtocol.TState: OnState(msg, id, from); return;
                 case IotProtocol.TAck: OnAck(msg, id, from); return;
                 case IotProtocol.TBye: OnBye(id); return;
+                case IotProtocol.TIdentAck:
+                    lock (sync) if (devices.TryGetValue(id ?? "", out var di)) { di.LastSeenMs = Now; di.Endpoint = from; }
+                    Emit(IotEventKind.IdentAck, id, "LED deseni çalıyor");
+                    return;
                 case IotProtocol.THub: case IotProtocol.TCommand: case IotProtocol.TRegAck: case IotProtocol.THbAck: case IotProtocol.TUnknown:
+                case IotProtocol.TIdent:
                     return;
                 default:
                     Emit(IotEventKind.Warning, id, $"{from.Address}: bilinmeyen mesaj türü '{t}'");
@@ -311,6 +384,9 @@ namespace VrCommand.Iot
                 d.Firmware = msg.Str("fw");
                 d.Qr = msg.Str("qr");
                 d.Commands = cmds;
+                d.CanIdent = false;
+                var caps = msg.Arr("caps");
+                if (caps != null) foreach (var c in caps) if (c as string == IotProtocol.CapIdent) d.CanIdent = true;
                 var st = msg.Obj("state");
                 if (st != null) d.State = st;
                 double hb = msg.Num("hb", IotProtocol.DefaultHeartbeatMs);

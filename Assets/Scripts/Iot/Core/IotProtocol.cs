@@ -24,6 +24,9 @@ namespace VrCommand.Iot
         public const string TAck = "ack";
         public const string TState = "state";
         public const string TBye = "bye";
+        public const string TIdent = "ident";
+        public const string TIdentAck = "ident_ack";
+        public const string CapIdent = "ident";
 
         public static string Sign(string key, string json)
         {

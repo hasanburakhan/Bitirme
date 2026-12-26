@@ -19,6 +19,7 @@ public class FaceTracking : MonoBehaviour
 
     public static EyeData_v2 eyeData = new EyeData_v2();
     public static bool eye_callback_registered = false;
+    public static event Action<EyeData_v2> RawSample;
     private static SRanipal_Eye_v2.CallbackBasic eyeCallbackDelegate;
     public static bool start_printing = false;
     public static float time_unity;
@@ -194,6 +195,9 @@ public class FaceTracking : MonoBehaviour
     public static void EyeCallback(ref EyeData_v2 eye_data)
     {
         eyeData = eye_data;
+
+        var raw = RawSample;
+        if (raw != null) { try { raw(eye_data); } catch { } }
 
         if (true)
         {

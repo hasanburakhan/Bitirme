@@ -592,6 +592,7 @@ MonoBehaviour:
   source: 0
   undistorted: 1
   deviceNameContains: Vive
+  webcamFallback: 0
   layout: 0
   toggleKey: 118
   toggleWithController: 1
@@ -732,6 +733,9 @@ MonoBehaviour:
   maxDistance: 2.5
   useMouseFallback: 1
   mouseAfter: 2
+  hovered: '-'
+  lastSelected: '-'
+  usingMouse: 0
 --- !u!114 &1534119682
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -744,6 +748,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0060412f7486411d95d5d13b0e5d6ab3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  buttonYaw: 26
+  buttonPitch: 17
+  listYaw: 4
+  listPitch: 12
+  staleAfter: 2
+  active: Passthrough
+  sourceStatus: '-'
 --- !u!114 &1534119683
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -758,6 +769,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   connectionOverride: 
   keyboardInEditor: 1
+  connection: '-'
+  connected: 0
+  mode: '-'
+  armed: 0
+  altitude: 0
+  executor: '-'
+  lastDecision: '-'
 --- !u!114 &1534119684
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -770,6 +788,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 55ad046d0f5e41bb80075c65d5dc7102, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  buttonYaw: 26
+  buttonPitch: 7
+  telemetryYaw: -32
+  telemetryPitch: 18
+  menuYaw: -14
+  menuPitch: 8
+  showTelemetry: 1
+  telemetryKey: 9
 --- !u!1 &1925913993
 GameObject:
   m_ObjectHideFlags: 0
@@ -818,6 +844,7 @@ MonoBehaviour:
   EnableEye: 1
   EnableEyeDataCallback: 1
   EnableEyeVersion: 1
+  InitWarnAfterSec: 10
 --- !u!114 &1925913996
 MonoBehaviour:
   m_ObjectHideFlags: 0

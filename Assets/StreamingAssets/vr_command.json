@@ -1,13 +1,19 @@
 {
     "ffmpegPath": "ffmpeg",
+    "debugOverlays": false,
     "cameras": [
         {
             "id": "rpi_kamera",
             "name": "RPi kamerası (etukendk)",
-            "url": "tcp://etukendk:5000",
+            "url": "tcp://etukendk.local:5000",
             "format": "h264",
             "hfov": 62,
-            "extraInputArgs": ""
+            "extraInputArgs": "",
+            "panTiltHost": "etukendk.local",
+            "panTiltPort": 4300,
+            "panTiltSwap": true,
+            "panTiltInvertYaw": true,
+            "panTiltInvertPitch": true
         },
         {
             "id": "rpi_kamera_udp",
@@ -15,12 +21,17 @@
             "url": "udp://0.0.0.0:5000?overrun_nonfatal=1&fifo_size=50000",
             "format": "h264",
             "hfov": 62,
-            "extraInputArgs": ""
+            "extraInputArgs": "",
+            "panTiltHost": "etukendk.local",
+            "panTiltPort": 4300,
+            "panTiltSwap": true,
+            "panTiltInvertYaw": true,
+            "panTiltInvertPitch": true
         }
     ],
     "vehicle": {
         "enabled": true,
-        "connection": "tcp:127.0.0.1:5760",
+        "connection": "serial:COM4:115200",
         "takeoffAlt": 3,
         "speed": 1,
         "yawRate": 0.5,
@@ -57,6 +68,20 @@
         "removeAfterSec": 300,
         "devicesFile": "iot_devices.json"
     },
+    "ledIdent": {
+        "enabled": true,
+        "fixationSec": 1.0,
+        "fixationRadius": 0.055,
+        "roiFraction": 0.17,
+        "unitMs": 80,
+        "timeoutSec": 10,
+        "leaveSec": 1.5,
+        "cooldownSec": 4,
+        "minContrast": 25,
+        "confirmations": 1
+    },
+    "saccade": { "enabled": true, "velocityThreshold": 30, "minFixationMs": 100, "minAmplitudeDeg": 1.0, "logEach": false, "summarySec": 10 },
+    "gazeRecording": { "enabled": true, "toggleKey": "F9", "folder": "", "hudIndicator": true, "raycastDistance": 20, "pursuitMinVelocity": 4, "pursuitMinMs": 150, "maxBlinkMs": 500 },
     "blink": { "shortMin": -1, "shortMax": -1, "doubleWindow": -1, "closedThreshold": -1, "openThreshold": -1 },
     "gaze": { "dwellBeforeBlink": -1, "rememberAfterLeave": -1 }
 }

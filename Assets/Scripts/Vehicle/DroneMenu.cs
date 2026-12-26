@@ -33,6 +33,7 @@ public class DroneMenu : MonoBehaviour
     void Start()
     {
         var hud = HeadHud.Ensure();
+        if (!AppConfig.Data.debugOverlays) showTelemetry = false;
         telemetryText = hud.CreateText("Telemetry", telemetryYaw, telemetryPitch, TextAnchor.UpperLeft, 0.85f);
         button = hud.CreateButton("DroneButton", "Drone", buttonYaw, buttonPitch, 13f, 4.5f);
         button.Selected += () => { if (menu.Visible) CloseMenu(); else OpenMenu(); };

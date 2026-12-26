@@ -29,6 +29,7 @@ public class IotHubBehaviour : MonoBehaviour
         var go = new GameObject("IoT");
         go.AddComponent<IotHubBehaviour>();
         if (FindObjectOfType<IotMenu>() == null) go.AddComponent<IotMenu>();
+        if (FindObjectOfType<LedIdentifier>() == null) go.AddComponent<LedIdentifier>();
     }
 
     void Awake() { Instance = this; }

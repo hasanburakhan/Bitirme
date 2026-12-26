@@ -124,6 +124,7 @@ public class GazeOnCameraFeed : MonoBehaviour
     public string CurrentViewName => ShowingRemote ? remoteName : "Passthrough";
     public string StackText => CurrentViewName;
     public bool GazeRayValid { get; private set; }
+    public bool GazeHeld => gazeHeld;
     public Vector3 GazeOrigin { get; private set; }
     public Vector3 GazeDirection { get; private set; }
     public bool HasPassthrough => viveTex != null;

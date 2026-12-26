@@ -16,6 +16,7 @@ public class CameraMenu : MonoBehaviour
     [SerializeField] string sourceStatus = "-";
 
     public static CameraMenu Instance { get; private set; }
+    public CameraEntry ActiveEntry => activeEntry;
     GazeButton button;
     HudMenu list;
     TextMesh statusText;
@@ -141,12 +142,14 @@ public class CameraMenu : MonoBehaviour
         var feed = GazeOnCameraFeed.Instance;
         string line;
         Color color = Color.white;
+        bool detail = AppConfig.Data.debugOverlays;
         if (source != null)
         {
             sourceStatus = source.Status;
             float age = feed != null ? feed.RemoteFrameAge : float.PositiveInfinity;
-            if (source.FrameCount == 0) { line = source.Name + "\n" + Wrap(source.Status, 42); color = Color.yellow; }
-            else if (age > staleAfter) { line = source.Name + ": görüntü gelmiyor (" + age.ToString("F0") + " s)\n" + Wrap(source.Status, 42); color = new Color(1f, 0.5f, 0.2f); }
+            string extra = detail ? "\n" + Wrap(source.Status, 42) : "";
+            if (source.FrameCount == 0) { line = source.Name + (detail ? extra : ": bağlanıyor..."); color = Color.yellow; }
+            else if (age > staleAfter) { line = source.Name + ": görüntü gelmiyor (" + age.ToString("F0") + " s)" + extra; color = new Color(1f, 0.5f, 0.2f); }
             else line = source.Name;
         }
         else { sourceStatus = "-"; line = "Passthrough"; }

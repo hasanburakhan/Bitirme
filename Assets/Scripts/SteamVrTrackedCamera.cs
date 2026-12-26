@@ -56,7 +56,8 @@ public class SteamVrTrackedCamera
         uint w = 0, h = 0, size = 0;
         err = trackedCamera.GetCameraFrameSize(hmd, frameType, ref w, ref h, ref size);
         if (err != EVRTrackedCameraError.None || size == 0)
-            return "Kamera kare boyutu alınamadı: " + err;
+            return "Kamera kare boyutu alınamadı: " + err +
+                " (SteamVR açılırken gözlük kamerası USB'de bulunamamış olabilir: vrserver.txt'de 'Camera services not available'. SteamVR'ı gözlük bağlıyken yeniden başlat; WebCam yedeğinde balık gözü düzeltmesi yok)";
 
         err = trackedCamera.AcquireVideoStreamingService(hmd, ref streamHandle);
         if (err != EVRTrackedCameraError.None || streamHandle == 0)

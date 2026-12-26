@@ -55,6 +55,8 @@ public class QrGazeSender : MonoBehaviour
     [Tooltip("Yazı boyutu (metre/karakter yüksekliği, 3 m uzaklıkta).")]
     public float textSize = 0.4f;
 
+    public static bool GazingAtQr { get; private set; }
+
     [Header("Durum (salt okunur)")]
     [SerializeField] int visibleQrCount;
     [SerializeField] string gazedQr;
@@ -151,6 +153,7 @@ public class QrGazeSender : MonoBehaviour
             heldUntil = Time.unscaledTime + gazeHoldTime;
         }
         gazedQr = current;
+        GazingAtQr = current != null;
         var qrs = new QrHit[tracks.Count];
         int qi = 0;
         foreach (var t in tracks.Values) qrs[qi++] = t.hit;
@@ -173,7 +176,7 @@ public class QrGazeSender : MonoBehaviour
 
         if (drawOutlines) DrawOutlines(feed, qrs, current, w, h);
         else HideOutlinesFrom(0);
-        if (showNotifications) UpdateText(feed, qrs.Length, current);
+        if (showNotifications && AppConfig.Data.debugOverlays) UpdateText(feed, qrs.Length, current);
         else if (text != null) text.gameObject.SetActive(false);
     }
 
@@ -491,6 +494,7 @@ public class QrGazeSender : MonoBehaviour
     void OnDestroy()
     {
         BlinkDetector.DoubleBlink -= OnDoubleBlink;
+        GazingAtQr = false;
         foreach (var o in outlines) if (o != null) Destroy(o.gameObject);
         if (text != null) Destroy(text.gameObject);
     }

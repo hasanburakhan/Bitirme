@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -35,7 +36,9 @@ namespace VrCommand.Vehicle
                 case "udp":
                 case "udpin": return new UdpTransport(host, port, listen: true);
                 case "udpout": return new UdpTransport(host, port, listen: false);
-                default: throw new ArgumentException("Bilinmeyen bağlantı türü '" + kind + "' (tcp, udp, udpin, udpout)");
+                case "serial":
+                case "com": return new SerialTransport(host, port);
+                default: throw new ArgumentException("Bilinmeyen bağlantı türü '" + kind + "' (tcp, udp, udpin, udpout, serial)");
             }
         }
 
@@ -188,5 +191,134 @@ namespace VrCommand.Vehicle
             running = false;
             Close();
         }
+    }
+
+    public class SerialTransport : IMavTransport
+    {
+        readonly string portName; readonly int baud;
+        IntPtr handle = INVALID;
+        Thread thread;
+        volatile bool running;
+        readonly object sendLock = new object();
+        public event Action<byte[], int> Received;
+        public string Description => "Seri " + portName + " @" + baud;
+        public bool IsOpen => handle != INVALID;
+        public string LastError { get; private set; }
+        public int ReconnectDelayMs = 2000;
+
+        public SerialTransport(string portName, int baud)
+        {
+            if (string.IsNullOrWhiteSpace(portName)) throw new ArgumentException("Seri port adı boş (ör. serial:COM4:115200)");
+            this.portName = portName.Trim().ToUpperInvariant(); this.baud = baud;
+        }
+
+        public void Start()
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+                throw new PlatformNotSupportedException("SerialTransport yalnız Windows'ta çalışır");
+            running = true;
+            thread = new Thread(Loop) { IsBackground = true, Name = "MAVLink seri" };
+            thread.Start();
+        }
+
+        void Loop()
+        {
+            var buf = new byte[4096];
+            while (running)
+            {
+                try
+                {
+                    Open();
+                    LastError = null;
+                    while (running)
+                    {
+                        if (!ReadFile(handle, buf, (uint)buf.Length, out uint n, IntPtr.Zero))
+                            throw new Exception("okuma hatası " + Marshal.GetLastWin32Error());
+                        if (n > 0) Received?.Invoke(buf, (int)n);
+                    }
+                }
+                catch (Exception e) { if (running) LastError = e.Message; }
+                Close();
+                if (running) Thread.Sleep(ReconnectDelayMs);
+            }
+        }
+
+        void Open()
+        {
+            var h = CreateFile(@"\\.\" + portName, GENERIC_READ | GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+            if (h == INVALID)
+            {
+                int err = Marshal.GetLastWin32Error();
+                throw new Exception(portName + " açılamadı: " + (err == 5 ? "başka bir program kullanıyor (Mission Planner/QGC bağlı mı?)"
+                    : err == 2 ? "böyle bir port yok" : "hata " + err));
+            }
+            var dcb = new DCB { DCBlength = (uint)Marshal.SizeOf(typeof(DCB)) };
+            if (!GetCommState(h, ref dcb)) { CloseHandle(h); throw new Exception("GetCommState hatası " + Marshal.GetLastWin32Error()); }
+            dcb.BaudRate = (uint)baud;
+            dcb.Flags = 0x0001 | (1u << 4) | (1u << 12);
+            dcb.ByteSize = 8; dcb.Parity = 0; dcb.StopBits = 0;
+            if (!SetCommState(h, ref dcb)) { CloseHandle(h); throw new Exception("SetCommState hatası " + Marshal.GetLastWin32Error()); }
+            var to = new COMMTIMEOUTS { ReadIntervalTimeout = uint.MaxValue, ReadTotalTimeoutMultiplier = uint.MaxValue,
+                                        ReadTotalTimeoutConstant = 20, WriteTotalTimeoutConstant = 500 };
+            SetCommTimeouts(h, ref to);
+            PurgeComm(h, 0x0008 | 0x0004);
+            lock (sendLock) handle = h;
+        }
+
+        void Close()
+        {
+            lock (sendLock)
+            {
+                if (handle != INVALID) { try { CloseHandle(handle); } catch { } }
+                handle = INVALID;
+            }
+        }
+
+        public void Send(byte[] data)
+        {
+            lock (sendLock)
+            {
+                if (handle == INVALID) return;
+                if (!WriteFile(handle, data, (uint)data.Length, out _, IntPtr.Zero))
+                    LastError = "yazma hatası " + Marshal.GetLastWin32Error();
+            }
+        }
+
+        public void Dispose()
+        {
+            running = false;
+            thread?.Join(500);
+            Close();
+        }
+
+        static readonly IntPtr INVALID = new IntPtr(-1);
+        const uint GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000, OPEN_EXISTING = 3;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct DCB
+        {
+            public uint DCBlength, BaudRate, Flags;
+            public ushort wReserved, XonLim, XoffLim;
+            public byte ByteSize, Parity, StopBits;
+            public sbyte XonChar, XoffChar, ErrorChar, EofChar, EvtChar;
+            public ushort wReserved1;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct COMMTIMEOUTS
+        {
+            public uint ReadIntervalTimeout, ReadTotalTimeoutMultiplier, ReadTotalTimeoutConstant,
+                        WriteTotalTimeoutMultiplier, WriteTotalTimeoutConstant;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetCommState(IntPtr h, ref DCB dcb);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetCommState(IntPtr h, ref DCB dcb);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetCommTimeouts(IntPtr h, ref COMMTIMEOUTS t);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool PurgeComm(IntPtr h, uint flags);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr h, byte[] buf, uint n, out uint read, IntPtr ov);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] buf, uint n, out uint written, IntPtr ov);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
     }
 }

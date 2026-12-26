@@ -117,6 +117,8 @@ public class VehicleLinkBehaviour : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.PageDown)) Submit("down", "klavye");
         if (Input.GetKeyDown(KeyCode.Z)) Submit("yaw_left", "klavye");
         if (Input.GetKeyDown(KeyCode.X)) Submit("yaw_right", "klavye");
+        if (Input.GetKeyDown(KeyCode.A)) Submit("arm", "klavye");
+        if (Input.GetKeyDown(KeyCode.D)) Submit("disarm", "klavye");
     }
 
     void OnDestroy()
