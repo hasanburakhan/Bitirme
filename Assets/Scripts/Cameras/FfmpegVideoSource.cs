@@ -13,6 +13,9 @@ public class FfmpegVideoSource : IVideoSource
     public string InputFormat { get; }
     public string FfmpegPath = "ffmpeg";
     public string ExtraInputArgs = "";
+    public bool AutoReconnect = true;
+    public float ReconnectMinDelay = 1f;
+    public float ReconnectMaxDelay = 8f;
 
     public Texture2D Texture { get; private set; }
     public int Width => frames > 0 ? w : 0;
@@ -22,11 +25,17 @@ public class FfmpegVideoSource : IVideoSource
     public float LastFrameTime { get; private set; } = -1f;
     public string Status { get; private set; } = "başlamadı";
     public bool Running => proc != null && !exited;
+    public bool Reconnecting { get; private set; }
+    public int ReconnectAttempt { get; private set; }
 
     Process proc;
     string psiPath = "";
+    string resolvedExe;
     Thread reader, errReader;
     volatile bool stopping, exited;
+    volatile int generation;
+    float reconnectAt = -1f;
+    float reconnectDelay = 1f;
     int w, h, frames;
     readonly object gate = new object();
     byte[] ready;
@@ -44,19 +53,40 @@ public class FfmpegVideoSource : IVideoSource
     public string Start()
     {
         Stop();
-        stopping = false; exited = false;
-        frames = 0; sizeW = sizeH = 0;
+        stopping = false;
+        frames = 0;
+        Reconnecting = false;
+        ReconnectAttempt = 0;
+        reconnectDelay = Mathf.Max(0.25f, ReconnectMinDelay);
+        reconnectAt = -1f;
+        resolvedExe = ResolveFfmpeg(FfmpegPath);
+        if (resolvedExe == null)
+        {
+            Status = "ffmpeg bulunamadı (winget install Gyan.FFmpeg ya da vr_command.json → ffmpegPath: ffmpeg.exe'nin tam yolu)";
+            return Status;
+        }
+        Texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        return LaunchProcess();
+    }
+
+    string LaunchProcess()
+    {
+        exited = false;
+        sizeW = sizeH = 0;
+        lastErrLine = "";
+        lock (gate) { readyNew = false; }
         string fmt = string.IsNullOrEmpty(InputFormat) ? "" : "-f " + InputFormat + " ";
         string args = "-hide_banner -loglevel info -nostdin -fflags nobuffer -flags low_delay -probesize 32 -analyzeduration 0 " +
                       ExtraInputArgs + " " + fmt + "-i \"" + Url + "\" -an -sn -pix_fmt rgba -f rawvideo -fps_mode passthrough pipe:1";
         try
         {
-            string exe = ResolveFfmpeg(FfmpegPath);
+            string exe = resolvedExe ?? ResolveFfmpeg(FfmpegPath);
             if (exe == null)
             {
                 Status = "ffmpeg bulunamadı (winget install Gyan.FFmpeg ya da vr_command.json → ffmpegPath: ffmpeg.exe'nin tam yolu)";
                 return Status;
             }
+            resolvedExe = exe;
             var psi = new ProcessStartInfo(exe, args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
@@ -71,15 +101,29 @@ public class FfmpegVideoSource : IVideoSource
             Status = "ffmpeg başlatılamadı: " + e.Message + " (vr_command.json → ffmpegPath: ffmpeg.exe'nin tam yolu)";
             return Status;
         }
-        Texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-        Status = "bağlanıyor: " + Url;
+        if (Texture == null)
+            Texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        Status = Reconnecting ? $"yeniden bağlanıyor (#{ReconnectAttempt}): {Url}" : "bağlanıyor: " + Url;
         Debug.Log($"[FfmpegVideoSource] {Name}: {psiPath} {args}");
+        int myGen = ++generation;
         var p = proc;
-        errReader = new Thread(() => ReadStderr(p)) { IsBackground = true, Name = "ffmpeg stderr" };
-        reader = new Thread(() => ReadFrames(p)) { IsBackground = true, Name = "ffmpeg kare" };
+        errReader = new Thread(() => ReadStderr(p, myGen)) { IsBackground = true, Name = "ffmpeg stderr" };
+        reader = new Thread(() => ReadFrames(p, myGen)) { IsBackground = true, Name = "ffmpeg kare" };
         errReader.Start();
         reader.Start();
         return null;
+    }
+
+    void KillProcessOnly()
+    {
+        generation++;
+        var p = proc;
+        proc = null;
+        if (p != null)
+        {
+            try { if (!p.HasExited) p.Kill(); } catch { }
+            try { p.Dispose(); } catch { }
+        }
     }
 
     static string resolved;
@@ -126,13 +170,14 @@ public class FfmpegVideoSource : IVideoSource
         return null;
     }
 
-    void ReadStderr(Process p)
+    void ReadStderr(Process p, int myGen)
     {
         try
         {
             string line;
             while ((line = p.StandardError.ReadLine()) != null)
             {
+                if (myGen != generation) return;
                 if (sizeW == 0)
                 {
                     var m = sizeRe.Match(line);
@@ -146,17 +191,17 @@ public class FfmpegVideoSource : IVideoSource
         catch { }
     }
 
-    void ReadFrames(Process p)
+    void ReadFrames(Process p, int myGen)
     {
         try
         {
             var stdout = p.StandardOutput.BaseStream;
-            while (sizeW == 0 && !stopping && !p.HasExited) Thread.Sleep(5);
+            while (sizeW == 0 && !stopping && myGen == generation && !p.HasExited) Thread.Sleep(5);
             int fw = sizeW, fh = sizeH;
-            if (fw == 0) return;
+            if (fw == 0 || myGen != generation) return;
             int size = fw * fh * 4;
             var buf = new byte[size];
-            while (!stopping)
+            while (!stopping && myGen == generation)
             {
                 int got = 0;
                 while (got < size)
@@ -165,6 +210,7 @@ public class FfmpegVideoSource : IVideoSource
                     if (n <= 0) return;
                     got += n;
                 }
+                if (myGen != generation) return;
                 lock (gate)
                 {
                     var old = ready;
@@ -176,8 +222,20 @@ public class FfmpegVideoSource : IVideoSource
         catch (Exception) { }
         finally
         {
-            exited = true;
+            if (myGen == generation) exited = true;
         }
+    }
+
+    void ScheduleReconnect(string why)
+    {
+        KillProcessOnly();
+        Reconnecting = true;
+        ReconnectAttempt++;
+        float delay = reconnectDelay;
+        reconnectAt = Time.unscaledTime + delay;
+        reconnectDelay = Mathf.Min(Mathf.Max(ReconnectMinDelay, ReconnectMaxDelay), reconnectDelay * 2f);
+        Status = $"yeniden bağlanıyor (#{ReconnectAttempt}, {Mathf.CeilToInt(delay)} s)...";
+        Debug.Log($"[FfmpegVideoSource] {Name}: akış koptu ({why}), {delay:F0} sn sonra yeniden bağlanılacak (#{ReconnectAttempt})");
     }
 
     public bool Update()
@@ -185,7 +243,19 @@ public class FfmpegVideoSource : IVideoSource
         if (exited && !stopping && proc != null)
         {
             string why = string.IsNullOrEmpty(lastErrLine) ? "akış bitti" : lastErrLine;
-            Status = "bağlantı yok: " + why;
+            if (!AutoReconnect) Status = "bağlantı yok: " + why;
+            else ScheduleReconnect(why);
+        }
+        if (Reconnecting && !stopping && proc == null)
+        {
+            float rem = reconnectAt - Time.unscaledTime;
+            if (rem > 0f)
+            {
+                Status = $"yeniden bağlanıyor (#{ReconnectAttempt}, {Mathf.CeilToInt(rem)} s)...";
+                return false;
+            }
+            string err = LaunchProcess();
+            if (err != null) { ScheduleReconnect(err); return false; }
         }
         int fw, fh;
         lock (gate)
@@ -202,6 +272,13 @@ public class FfmpegVideoSource : IVideoSource
         w = fw; h = fh;
         frames++;
         LastFrameTime = Time.unscaledTime;
+        if (Reconnecting)
+        {
+            Reconnecting = false;
+            ReconnectAttempt = 0;
+            reconnectDelay = Mathf.Max(0.25f, ReconnectMinDelay);
+            reconnectAt = -1f;
+        }
         Status = $"{fw}x{fh}, {frames} kare";
         return true;
     }
@@ -215,16 +292,27 @@ public class FfmpegVideoSource : IVideoSource
         for (int i = 0, b = 0; i < n; i++, b += 4) dst[i] = new Color32(f[b], f[b + 1], f[b + 2], 255);
     }
 
+    public void CopyTopDown(RectInt r, Color32[] dst)
+    {
+        var f = lastFrame;
+        int fw = w, fh = h;
+        if (f == null || fw <= 0 || fh <= 0 || r.width <= 0 || r.height <= 0 || dst == null || dst.Length < r.width * r.height) return;
+        if (r.x < 0 || r.y < 0 || r.x + r.width > fw || r.y + r.height > fh) return;
+        for (int y = 0; y < r.height; y++)
+        {
+            int b = ((r.y + y) * fw + r.x) * 4, o = y * r.width;
+            if (b + r.width * 4 > f.Length) return;
+            for (int x = 0; x < r.width; x++, b += 4)
+                dst[o + x] = new Color32(f[b], f[b + 1], f[b + 2], 255);
+        }
+    }
+
     public void Stop()
     {
         stopping = true;
-        var p = proc;
-        proc = null;
-        if (p != null)
-        {
-            try { if (!p.HasExited) p.Kill(); } catch { }
-            try { p.Dispose(); } catch { }
-        }
+        Reconnecting = false;
+        reconnectAt = -1f;
+        KillProcessOnly();
         if (Texture != null) { UnityEngine.Object.Destroy(Texture); Texture = null; }
         Status = "kapalı";
     }

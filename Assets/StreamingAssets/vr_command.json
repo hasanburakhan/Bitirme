@@ -78,10 +78,20 @@
         "leaveSec": 1.5,
         "cooldownSec": 4,
         "minContrast": 25,
-        "confirmations": 1
+        "confirmations": 1,
+        "ledColor": "any",
+        "thresholdWindowMs": 0,
+        "highThreshold": 0.6,
+        "lowThreshold": 0.4,
+        "headCompensation": true,
+        "useCorrelation": true,
+        "minCorrelation": 0.78,
+        "minCorrelationMargin": 0.15,
+        "autoFixation": true,
+        "triggerWithDeliberateBlink": true
     },
     "saccade": { "enabled": true, "velocityThreshold": 30, "minFixationMs": 100, "minAmplitudeDeg": 1.0, "logEach": false, "summarySec": 10 },
     "gazeRecording": { "enabled": true, "toggleKey": "F9", "folder": "", "hudIndicator": true, "raycastDistance": 20, "pursuitMinVelocity": 4, "pursuitMinMs": 150, "maxBlinkMs": 500 },
     "blink": { "shortMin": -1, "shortMax": -1, "doubleWindow": -1, "closedThreshold": -1, "openThreshold": -1 },
-    "gaze": { "dwellBeforeBlink": -1, "rememberAfterLeave": -1 }
+    "gaze": { "dwellBeforeBlink": -1, "rememberAfterLeave": -1, "coneAngleDeg": -1 }
 }

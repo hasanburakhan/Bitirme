@@ -47,6 +47,18 @@ OLU_BANT_DERECE = 0.5
 SESSIZ_UYARI_S = 2.0
 SEQ_SIFIRLAMA_S = 3.0
 
+def adim_hesapla(mevcut, hedef, alpha, max_hiz, dt):
+    a = min(max(alpha, 0.01), 1.0)
+    yeni = mevcut + (hedef - mevcut) * a
+    if max_hiz > 0.0 and dt > 0.0:
+        en_cok = max_hiz * dt
+        fark = yeni - mevcut
+        if fark > en_cok:
+            yeni = mevcut + en_cok
+        elif fark < -en_cok:
+            yeni = mevcut - en_cok
+    return yeni
+
 def coz(veri, anahtar):
     try:
         metin = veri.decode("utf-8")
@@ -96,6 +108,10 @@ def main():
                     help="servoları USB'deki Pixhawk üzerinden sür (varsayılan: /dev/serial/by-id/*Pixhawk*-if00)")
     ap.add_argument("--px-kanallar", default="14,15",
                     help="pan,tilt mantıksal kanallarının SERVO numaraları (varsayılan 14,15 = FMU pin 6,7)")
+    ap.add_argument("--yumusatma", type=float, default=0.35,
+                    help="EMA yumuşatma katsayısı (0 < a <= 1; 1.0 = yumuşatma kapalı, varsayılan 0.35)")
+    ap.add_argument("--max-hiz", type=float, default=150.0,
+                    help="en yüksek servo açısal hızı (derece/sn; 0 = sınırsız, varsayılan 150)")
     a = ap.parse_args()
     if a.servis:
         servis_kur(sys.argv[1:])
@@ -125,6 +141,8 @@ def main():
 
     son_seq = -1
     son_paket = 0.0
+    son_yazma_t = time.monotonic()
+    filtre_pan, filtre_tilt = 90.0, 90.0
     gonderen = None
     sessiz_yazildi = True
     sayac, sayac_t, reddedilen = 0, time.monotonic(), 0
@@ -159,16 +177,22 @@ def main():
                 gonderen, sessiz_yazildi = adres[0], False
             sayac += 1
             if m.get("t") == "pt_center":
+                filtre_pan, filtre_tilt = 90.0, 90.0
                 pt.pan, pt.tilt = 90.0, 90.0
+                son_yazma_t = simdi
                 pt.write()
                 print("  ortala", flush=True)
                 continue
             if m.get("t") != "pt":
                 continue
-            pan = min(max(90 + sp * float(m["yaw"]), PAN_MIN), PAN_MAX)
-            tilt = min(max(90 + st * float(m["pitch"]), TILT_MIN), TILT_MAX)
-            if abs(pan - pt.pan) >= OLU_BANT_DERECE or abs(tilt - pt.tilt) >= OLU_BANT_DERECE:
-                pt.pan, pt.tilt = pan, tilt
+            hedef_pan = min(max(90 + sp * float(m["yaw"]), PAN_MIN), PAN_MAX)
+            hedef_tilt = min(max(90 + st * float(m["pitch"]), TILT_MIN), TILT_MAX)
+            dt = min(max(simdi - son_yazma_t, 0.005), 0.25)
+            son_yazma_t = simdi
+            filtre_pan = adim_hesapla(filtre_pan, hedef_pan, a.yumusatma, a.max_hiz, dt)
+            filtre_tilt = adim_hesapla(filtre_tilt, hedef_tilt, a.yumusatma, a.max_hiz, dt)
+            if abs(filtre_pan - pt.pan) >= OLU_BANT_DERECE or abs(filtre_tilt - pt.tilt) >= OLU_BANT_DERECE:
+                pt.pan, pt.tilt = filtre_pan, filtre_tilt
                 pt.write()
     except KeyboardInterrupt:
         pass

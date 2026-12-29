@@ -52,7 +52,7 @@ public class IotMenu : MonoBehaviour
             hubB.ListChanged += OnListChanged;
             hubB.DeviceUpdated += OnDeviceUpdated;
             hubB.CommandResult += OnCommandResult;
-            hubB.Message += (m, warn) => Toast(m, warn ? Color.yellow : Color.cyan);
+            hubB.Message += OnHubMessage;
         }
         RefreshButton();
     }
@@ -361,6 +361,8 @@ public class IotMenu : MonoBehaviour
         else statusText.text = "";
     }
 
+    void OnHubMessage(string m, bool warn) => Toast(m, warn ? Color.yellow : Color.cyan);
+
     void OnDestroy()
     {
         if (hubB != null)
@@ -368,6 +370,7 @@ public class IotMenu : MonoBehaviour
             hubB.ListChanged -= OnListChanged;
             hubB.DeviceUpdated -= OnDeviceUpdated;
             hubB.CommandResult -= OnCommandResult;
+            hubB.Message -= OnHubMessage;
         }
         if (Instance == this) Instance = null;
     }

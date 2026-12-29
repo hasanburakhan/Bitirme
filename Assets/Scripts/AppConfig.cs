@@ -24,6 +24,10 @@ public class CameraEntry
     public bool panTiltInvertYaw = false;
     [Tooltip("Kafa yukarı bakınca kamera aşağı dönüyorsa")]
     public bool panTiltInvertPitch = false;
+    [Tooltip("Pan-tilt EMA yumuşatma zaman sabiti (saniye; 0 = kapalı, -1 = varsayılan)")]
+    public float panTiltSmooth = -1f;
+    [Tooltip("Pan-tilt en yüksek açısal hız (derece/sn; 0 = sınırsız, -1 = varsayılan)")]
+    public float panTiltMaxSpeed = -1f;
 }
 
 [Serializable]
@@ -101,6 +105,25 @@ public class LedIdentConfig
     public int minContrast = 25;
     [Tooltip("Aynı kod kaç tam döngüde görülmeli (1 = hızlı, 2 = daha güvenli)")]
     public int confirmations = 1;
+    [Tooltip("LED renk filtresi: any (tümü / Max RGB), red (kırmızı), green (yeşil), blue (mavi). Sabit renkli LED'de beyaz ortam ışığını bastırır.")]
+    public string ledColor = "any";
+    [Tooltip("Adaptif eşik kayan pencere süresi (ms). 0 = otomatik (~2+ döngü).")]
+    public float thresholdWindowMs = 0f;
+    [Tooltip("Histerezis (Schmitt trigger) üst/alt eşik oranları (0-1).")]
+    public float highThreshold = 0.60f;
+    public float lowThreshold = 0.40f;
+    [Tooltip("Gözlük kamerasında kafa dönüşüne göre ROI bölgesini kaydırarak LED'i sabit tut")]
+    public bool headCompensation = true;
+    [Tooltip("Matched Filter (korelasyon) yedek/hızlı çözücüyü aç (kare kaybı ve gürültüye dayanıklı)")]
+    public bool useCorrelation = true;
+    [Tooltip("Korelasyon çözücüsü için en düşük Pearson skoru (0-1)")]
+    public float minCorrelation = 0.78f;
+    [Tooltip("En iyi iki kod arasındaki en küçük korelasyon farkı")]
+    public float minCorrelationMargin = 0.15f;
+    [Tooltip("Sabit bakışla (fixationSec) LED tanımayı otomatik başlat. False yapılırsa yalnız bilinçli tek kırpmayla başlar.")]
+    public bool autoFixation = true;
+    [Tooltip("Bilinçli tek kırpma (BlinkDetector.DeliberateBlink) ile beklemeden anında LED tanımayı başlat")]
+    public bool triggerWithDeliberateBlink = true;
 }
 
 [Serializable]
@@ -150,7 +173,7 @@ public class BlinkOverrides
 [Serializable]
 public class GazeOverrides
 {
-    public float dwellBeforeBlink = -1, rememberAfterLeave = -1;
+    public float dwellBeforeBlink = -1, rememberAfterLeave = -1, coneAngleDeg = -1;
 }
 
 [Serializable]

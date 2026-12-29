@@ -7,8 +7,10 @@ public class VehicleLinkBehaviour : MonoBehaviour
 {
     [Tooltip("Boş değilse vr_command.json'daki bağlantı adresinin yerine geçer (ör. udp:0.0.0.0:14550).")]
     public string connectionOverride = "";
-    [Tooltip("Editor'de klavyeyle komut: T kalkış, L iniş, Space havada dur, ok tuşları/PgUp/PgDn hareket, Z/X sapma.")]
+    [Tooltip("Editor'de klavyeyle komut: T kalkış, G iniş (landKey), Space havada dur, ok tuşları/PgUp/PgDn hareket, Z/X sapma.")]
     public bool keyboardInEditor = true;
+    [Tooltip("Editor'de iniş tuşu (L tuşu LED tanıma ile çakışmasın diye G).")]
+    public KeyCode landKey = KeyCode.G;
 
     [Header("Durum (salt okunur)")]
     [SerializeField] string connection = "-";
@@ -107,7 +109,7 @@ public class VehicleLinkBehaviour : MonoBehaviour
     void Keyboard()
     {
         if (Input.GetKeyDown(KeyCode.T)) Submit("takeoff", "klavye");
-        if (Input.GetKeyDown(KeyCode.L)) Submit("land", "klavye");
+        if (Input.GetKeyDown(landKey)) Submit("land", "klavye");
         if (Input.GetKeyDown(KeyCode.Space)) Submit("hover", "klavye");
         if (Input.GetKeyDown(KeyCode.UpArrow)) Submit("forward", "klavye");
         if (Input.GetKeyDown(KeyCode.DownArrow)) Submit("back", "klavye");

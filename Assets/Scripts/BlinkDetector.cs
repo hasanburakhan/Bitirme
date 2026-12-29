@@ -59,6 +59,14 @@ public class BlinkDetector : MonoBehaviour
 
     void Update()
     {
+        if (!FaceTracking.EyeReady || !FaceTracking.eye_callback_registered || FaceTracking.frame == 0)
+        {
+            eyesClosed = false;
+            closedFor = 0f;
+            lastShortOpen = -10f;
+            return;
+        }
+
         float l = FaceTracking.openness_L;
         float r = FaceTracking.openness_R;
         float now = Time.unscaledTime;

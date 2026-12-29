@@ -13,5 +13,6 @@ public interface IVideoSource
     string Start();
     bool Update();
     void CopyTopDown(Color32[] dst);
+    void CopyTopDown(RectInt r, Color32[] dst);
     void Stop();
 }

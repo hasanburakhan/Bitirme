@@ -12,6 +12,9 @@ public class GazeOnCameraFeed : MonoBehaviour
     public bool undistorted = true;
     [Tooltip("Cihaz adında geçen metin. Boşsa Console'daki listeye bakıp yaz.")]
     public string deviceNameContains = "Vive";
+    [Tooltip("SteamVR kamerası açılamazsa WebCam'e geç. KAPALI önerilir: SteamVR kamerayı tutarken webcam olarak açmak " +
+             "Play'e basınca Unity'yi tamamen donduruyordu (2026-11-27). Kapalıyken yalnız ağ kameraları gösterilir.")]
+    public bool webcamFallback = false;
     public enum FrameLayout { Auto, Mono, SideBySide, TopBottom }
     [Tooltip("Kamera karesinin düzeni. Auto: en/boy oranına göre tahmin eder (Console'a yazar). Stereo ise tek gözün görüntüsü kırpılır.")]
     public FrameLayout layout = FrameLayout.Auto;
@@ -115,6 +118,7 @@ public class GazeOnCameraFeed : MonoBehaviour
     public WebCamTexture CameraTexture => camTex;
     public int FrameWidth => ShowingRemote ? remote.Width : steamCam != null ? steamCam.Width : (camTex != null && camTex.width > 16 ? camTex.width : 0);
     public int FrameHeight => ShowingRemote ? remote.Height : steamCam != null ? steamCam.Height : (camTex != null && camTex.width > 16 ? camTex.height : 0);
+    public long FrameIndex { get; private set; }
     public bool ShowingRemote => view == View.Remote && remote != null;
     public float RemoteFrameAge => remote != null && remote.FrameCount > 0 ? Time.unscaledTime - remote.LastFrameTime : float.PositiveInfinity;
     public IVideoSource Remote => remote;
@@ -127,6 +131,7 @@ public class GazeOnCameraFeed : MonoBehaviour
     public bool GazeHeld => gazeHeld;
     public Vector3 GazeOrigin { get; private set; }
     public Vector3 GazeDirection { get; private set; }
+    public Quaternion HeadRotation => head != null ? head.rotation : Quaternion.identity;
     public bool HasPassthrough => viveTex != null;
     public Vector2 GazePixel { get; private set; }
     public bool HasGaze { get; private set; }
@@ -236,7 +241,8 @@ public class GazeOnCameraFeed : MonoBehaviour
 
     public void CopyRegionTopDown(RectInt r, Color32[] dst)
     {
-        if (!ShowingRemote && steamCam != null) { steamCam.CopyTopDown(r, dst); return; }
+        if (ShowingRemote) { remote.CopyTopDown(r, dst); return; }
+        if (steamCam != null) { steamCam.CopyTopDown(r, dst); return; }
         int w = FrameWidth, h = FrameHeight;
         if (r.x == 0 && r.y == 0 && r.width == w && r.height == h) { CopyFrameTopDown(dst); return; }
         if (regionBuf == null || regionBuf.Length != w * h) regionBuf = new Color32[w * h];
@@ -257,6 +263,38 @@ public class GazeOnCameraFeed : MonoBehaviour
         return TryTexUVToPanelLocal(PixelToUV(px), out local);
     }
 
+    public bool TryWorldDirectionToImagePixel(Vector3 worldDir, out Vector2 px)
+    {
+        px = Vector2.zero;
+        if (FrameWidth == 0 || FrameHeight == 0 || worldDir.sqrMagnitude < 1e-6f) return false;
+        Vector3 localDir = Quaternion.Inverse(HeadRotation) * worldDir.normalized;
+        if (FisheyeActive && domeLens != null)
+        {
+            Vector3 domeDir = Quaternion.Euler(-fisheyePitch, 0f, 0f) * localDir;
+            if (!domeLens.Project(domeDir, out Vector2 eyePx)) return false;
+            px = eyePx + new Vector2(fisheyeEye.x, fisheyeEye.y);
+            return true;
+        }
+        if (localDir.z <= 0.01f || feedMat == null) return false;
+        float halfW, halfH;
+        if (immersive || matchCameraFov)
+        {
+            halfW = distance * Mathf.Tan(FeedHorizontalFov() * 0.5f * Mathf.Deg2Rad);
+            halfH = halfW / Mathf.Max(0.05f, imageAspect);
+        }
+        else
+        {
+            halfW = panel != null ? panel.transform.localScale.x * 0.5f : width * 0.5f;
+            halfH = panel != null ? panel.transform.localScale.y * 0.5f : halfW / Mathf.Max(0.05f, imageAspect);
+        }
+        if (halfW <= 1e-4f || halfH <= 1e-4f) return false;
+        float u = (localDir.x / localDir.z) * distance / (2f * halfW) + 0.5f;
+        float v = (localDir.y / localDir.z) * distance / (2f * halfH) + 0.5f;
+        Vector2 texUV = feedMat.mainTextureOffset + Vector2.Scale(new Vector2(u, v), feedMat.mainTextureScale);
+        px = UVToPixel(texUV);
+        return true;
+    }
+
     public void SetHighlight(Color? c) { highlight = c; }
     public void Flash() { OnBlink(); }
 
@@ -271,9 +309,16 @@ public class GazeOnCameraFeed : MonoBehaviour
             string err = steamCam.Start();
             if (err != null)
             {
-                Debug.LogWarning("[GazeOnCameraFeed] SteamVR kamerası açılamadı, WebCam'e geçiliyor: " + err);
                 steamCam.Stop();
                 steamCam = null;
+                if (!webcamFallback)
+                {
+                    Debug.LogWarning("[GazeOnCameraFeed] SteamVR kamerası açılamadı: " + err +
+                                     " WebCam'e geçilmedi (webcamFallback kapalı; SteamVR kamerayı tutarken webcam açmak Unity'yi dondurur).");
+                    FinishStart();
+                    return;
+                }
+                Debug.LogWarning("[GazeOnCameraFeed] SteamVR kamerası açılamadı, WebCam'e geçiliyor: " + err);
             }
             else
             {
@@ -584,14 +629,19 @@ public class GazeOnCameraFeed : MonoBehaviour
     void Update()
     {
         if (panel == null) return;
-        if (steamCam != null && OpenVrSafe()) steamCam.Update();
+        bool steamUpdated = steamCam != null && OpenVrSafe() && steamCam.Update();
+        bool remoteUpdated = false;
         if (ShowingRemote)
         {
-            remote.Update();
+            remoteUpdated = remote.Update();
             if (feedMat.mainTexture != remote.Texture) { feedTex = remote.Texture; feedMat.mainTexture = feedTex; }
             remoteStatus = remote.Name + ": " + remote.Status;
         }
         else remoteStatus = "-";
+
+        if (ShowingRemote) { if (remoteUpdated) FrameIndex++; }
+        else if (steamCam != null) { if (steamUpdated) FrameIndex++; }
+        else if (camTex != null && camTex.didUpdateThisFrame) FrameIndex++;
         bool hasFrame = feedTex != null && FrameWidth > 0;
         if (panel.activeSelf != hasFrame) panel.SetActive(hasFrame);
         if (ToggleRequested()) ShowPassthrough();

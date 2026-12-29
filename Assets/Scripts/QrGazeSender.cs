@@ -121,7 +121,8 @@ public class QrGazeSender : MonoBehaviour
         int w = feed.FrameWidth, h = feed.FrameHeight;
         if (w == 0 || h == 0) return;
 
-        if (!scanning && Time.unscaledTime >= nextScan)
+        bool ledActive = LedIdentifier.Instance != null && LedIdentifier.Instance.SessionActive;
+        if (!ledActive && !scanning && Time.unscaledTime >= nextScan)
         {
             nextScan = Time.unscaledTime + scanInterval;
             RectInt r = feed.DisplayedRegion;

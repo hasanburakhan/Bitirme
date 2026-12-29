@@ -14,7 +14,7 @@ public class GazeButton : MonoBehaviour
     public static readonly Color HoverEdge = new Color(1f, 0.85f, 0.1f, 1f);
     public static readonly Color ReadyEdge = new Color(0.2f, 1f, 0.3f, 1f);
 
-    Material bgMat, edgeMat;
+    Material bgMat, edgeMat, fillMat;
     Transform edge, fill, bgT;
     TextMesh text;
     float hover01;
@@ -24,7 +24,7 @@ public class GazeButton : MonoBehaviour
     {
         edge = Quad("Edge", width * 1.06f + 0.006f, height * 1.12f + 0.006f, 0.002f, out edgeMat);
         bgT = Quad("Bg", width, height, 0f, out bgMat);
-        fill = Quad("Dwell", width, height * 0.12f, -0.001f, out var fillMat).transform;
+        fill = Quad("Dwell", width, height * 0.12f, -0.001f, out fillMat).transform;
         fillMat.color = ReadyEdge;
         fill.localPosition = new Vector3(0f, -height * 0.44f, -0.001f);
         var col = gameObject.AddComponent<BoxCollider>();
@@ -81,5 +81,12 @@ public class GazeButton : MonoBehaviour
             fill.localPosition = new Vector3(-w * 0.5f * (1f - hover01), fill.localPosition.y, fill.localPosition.z);
         }
         if (text != null) text.color = Interactable ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+    }
+
+    void OnDestroy()
+    {
+        if (bgMat != null) Destroy(bgMat);
+        if (edgeMat != null) Destroy(edgeMat);
+        if (fillMat != null) Destroy(fillMat);
     }
 }

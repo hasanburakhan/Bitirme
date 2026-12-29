@@ -12,6 +12,8 @@ public class GazeSelector : MonoBehaviour
     [Range(0f, 2f)] public float cooldown = 0.8f;
     [Tooltip("Bakış ışınının en uzun menzili (metre). HUD ~1.3 m'de; kamera paneli 3 m, kubbe 8 m.")]
     public float maxDistance = 2.5f;
+    [Tooltip("Doğrudan ışın bir butona çarpmazsa bu açı (derece) içindeki en yakın HUD butonunu yakalar (0 = kapalı).")]
+    [Range(0f, 3f)] public float coneAngleDeg = 1.0f;
 
     [Header("Gözlük yokken")]
     [Tooltip("Göz izleme yoksa fare ile bak, sol tık = çift kırpma (Editor'de gözlüksüz deneme).")]
@@ -30,6 +32,7 @@ public class GazeSelector : MonoBehaviour
     GazeButton current;
     float hoverStart, lastSeen = -10f, lastSelect = -10f, lastEyeGaze = -10f;
     Camera mouseCam;
+    readonly RaycastHit[] hits = new RaycastHit[16];
 
     void Awake() { Instance = this; }
 
@@ -38,6 +41,7 @@ public class GazeSelector : MonoBehaviour
         var g = AppConfig.Data.gaze;
         if (g.dwellBeforeBlink >= 0) dwellBeforeBlink = g.dwellBeforeBlink;
         if (g.rememberAfterLeave >= 0) rememberAfterLeave = g.rememberAfterLeave;
+        if (g.coneAngleDeg >= 0) coneAngleDeg = g.coneAngleDeg;
         var b = AppConfig.Data.blink;
         var bd = FindObjectOfType<BlinkDetector>();
         if (bd != null)
@@ -78,15 +82,57 @@ public class GazeSelector : MonoBehaviour
         return true;
     }
 
+    GazeButton FindTargetButton(Ray ray)
+    {
+        int n = Physics.RaycastNonAlloc(ray, hits, maxDistance);
+        GazeButton best = null;
+        float bestDist = float.MaxValue;
+        for (int i = 0; i < n; i++)
+        {
+            var col = hits[i].collider;
+            if (col == null) continue;
+            var b = col.GetComponentInParent<GazeButton>();
+            if (b != null && b.Interactable && b.gameObject.activeInHierarchy && hits[i].distance < bestDist)
+            {
+                best = b;
+                bestDist = hits[i].distance;
+            }
+        }
+        if (best != null || coneAngleDeg <= 0f) return best;
+
+        float refDist = HeadHud.Instance != null ? HeadHud.Instance.distance : 1.3f;
+        float maxAng = coneAngleDeg;
+        float stickyAng = coneAngleDeg * 1.25f;
+        float radius = refDist * Mathf.Tan(stickyAng * Mathf.Deg2Rad);
+        int sn = Physics.SphereCastNonAlloc(ray, radius, hits, maxDistance);
+        float bestScore = float.MaxValue;
+        for (int i = 0; i < sn; i++)
+        {
+            var col = hits[i].collider;
+            if (col == null) continue;
+            var b = col.GetComponentInParent<GazeButton>();
+            if (b == null || !b.Interactable || !b.gameObject.activeInHierarchy) continue;
+            Vector3 p = col.ClosestPoint(ray.GetPoint(hits[i].distance));
+            Vector3 toTarget = p - ray.origin;
+            if (toTarget.sqrMagnitude < 1e-6f) toTarget = col.bounds.center - ray.origin;
+            if (toTarget.sqrMagnitude < 1e-6f) continue;
+            float ang = Vector3.Angle(ray.direction, toTarget.normalized);
+            float limit = (b == current) ? stickyAng : maxAng;
+            if (ang > limit) continue;
+            float score = (b == current) ? ang * 0.85f : ang;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = b;
+            }
+        }
+        return best;
+    }
+
     void Update()
     {
         float now = Time.unscaledTime;
-        GazeButton hit = null;
-        if (GetRay(out Ray ray) && Physics.Raycast(ray, out RaycastHit h, maxDistance))
-        {
-            hit = h.collider.GetComponentInParent<GazeButton>();
-            if (hit != null && (!hit.Interactable || !hit.gameObject.activeInHierarchy)) hit = null;
-        }
+        GazeButton hit = GetRay(out Ray ray) ? FindTargetButton(ray) : null;
 
         if (hit != null)
         {

@@ -49,14 +49,18 @@ public class FaceTracking : MonoBehaviour
         SetNodes();
     }
 
+    static bool measured;
+    public static bool EyeReady => SRanipal_Eye_Framework.Status == SRanipal_Eye_Framework.FrameworkStatus.WORKING;
+
     public void Start()
     {
-        Measurement();
+        measured = false;
     }
 
     public void Update()
     {
-        Tracking();;
+        if (EyeReady && !measured) { measured = true; Measurement(); }
+        Tracking();
     }
 
     public void LateUpdate()
@@ -89,6 +93,7 @@ public class FaceTracking : MonoBehaviour
             head_rotation = rotation;
         }
 
+        if (!EyeReady) { gaze_valid_L = gaze_valid_R = false; return; }
         Vector3 leftGazeOrigin, leftGazeDirection;
         Vector3 rightGazeOrigin, rightGazeDirection;
 
@@ -294,20 +299,17 @@ public class FaceTracking : MonoBehaviour
 
     public static void StartDataRecord()
     {
-        Debug.Log("START PRINT");
-        start_printing = true;
-        file_number += 1;
-        Data_txt(file_path);
+        Debug.LogWarning("[FaceTracking] Eski metin kaydı devre dışı; oturum kaydı için GazeSessionRecorder (F9) kullanın.");
     }
 
     public static void StopDataRecord()
     {
-        Debug.Log("STOP PRINT");
         start_printing = false;
     }
 
     public static void EyesCalibration()
     {
+        if (!EyeReady) { Debug.LogWarning("Kalibrasyon atlandı: göz takibi (SRanipal) çalışmıyor"); return; }
         Debug.Log("LAUNCH CALIBRATION");
         SRanipal_Eye_v2.LaunchEyeCalibration();
     }

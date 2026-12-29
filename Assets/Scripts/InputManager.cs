@@ -12,18 +12,6 @@ public class InputManager : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.S))
-        {
-            Debug.Log("START DATA LOG");
-            FaceTracking.StartDataRecord();
-        }
-
-        if (Input.GetKeyDown(KeyCode.E))
-        {
-            Debug.Log("STOP DATA LOG");
-            FaceTracking.StopDataRecord();
-        }
-
         if (Input.GetKeyDown(KeyCode.C))
         {
             Debug.Log("LAUNCH EYE CALIBRATION");
